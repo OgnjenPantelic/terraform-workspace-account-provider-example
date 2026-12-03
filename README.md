@@ -2,6 +2,8 @@
 
 Terraform automation for Databricks account and workspace configuration. All inputs come from variables; see `terraform.tfvars.example`.
 
+> **Disclaimer:** Please note that this Terraform template is provided as an example to help illustrate a possible implementation. It is not a production-ready solution or a substitute for reviewing your requirements. Please adapt and validate it for your environment, including security, access controls, networking, provider and module versions, and expected costs, before using it. You are responsible for testing the configuration and any changes made to it.
+
 | Area | File | Resources | Provider |
 |---|---|---|---|
 | Budgets | `billing.tf` | `databricks_budget` | account |

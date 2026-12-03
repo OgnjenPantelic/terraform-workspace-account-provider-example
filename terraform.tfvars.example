@@ -62,14 +62,14 @@ schema_quality_monitors = {
   "prod.silver" = {}
   "prod.gold" = {
     alert_user_ids     = [1234567890]
-    alert_destinations = ["data-quality-slack"] # from notification_destinations
+    alert_destinations = ["data-quality-slack"] # Slack/Teams/webhook destinations only; email destinations are rejected
   }
 }
 
 data_classification = {
   "prod" = {
     excluded_schemas = ["bronze"]
-    auto_tag_classes = ["class.email", "class.credit_card"]
+    auto_tag_classes = ["class.email_address", "class.credit_card"]
   }
 }
 

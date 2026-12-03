@@ -1,0 +1,193 @@
+# ============================================================================
+# DEMO configuration: a minimal, tested setup on Azure Databricks
+# (validated with provider 1.146, Terraform 1.14; 20 resources, no drift after apply).
+#
+# Usage:
+#   cp terraform.tfvars_demo.example demo.tfvars        # fill in the <...> placeholders
+#   export TF_VAR_secrets='{"demo_scope/test-key":"any-dummy-value"}'
+#   terraform plan  -var-file=demo.tfvars
+#   terraform apply -var-file=demo.tfvars
+#   terraform destroy -var-file=demo.tfvars   # removes everything below
+#
+# Prerequisites:
+#   - Databricks CLI profiles for the account and the workspace (databricks auth login ...)
+#   - An ACCOUNT-level group (create it in the account console, or in the workspace
+#     UI with identity federation), already added to the workspace -> <demo-group>
+#   - An Azure Databricks Access Connector with access to the storage account
+#   - Metastore admin, or CREATE CATALOG / CREATE STORAGE CREDENTIAL privileges
+#
+# Everything is prefixed demo_ so it doesn't clash with existing objects.
+# ============================================================================
+
+account_id        = "<account-id>"
+account_host      = "https://accounts.azuredatabricks.net"
+account_profile   = "<account-cli-profile>"
+workspace_host    = "https://adb-<workspace-id>.<n>.azuredatabricks.net"
+workspace_profile = "<workspace-cli-profile>"
+workspace_id      = 1234567890123456 # <workspace-id>
+
+# ---------------- Billing (account level) ----------------
+budgets = {
+  "demo_workspace_budget" = {
+    monthly_threshold_usd = 100
+    alert_emails          = ["<you>@example.com"]
+    workspace_ids         = [1234567890123456] # <workspace-id>
+  }
+}
+
+# Needs CreateBudgetPolicyPermission (account / billing admin). Uncomment if you have it:
+# budget_policies = {
+#   "demo_serverless_policy" = {
+#     custom_tags   = { team = "demo", cost_center = "demo" }
+#     workspace_ids = [1234567890123456]
+#   }
+# }
+budget_policies = {}
+
+# ---------------- Identity ----------------
+# NOTE: terraform destroy removes this assignment, i.e. takes the group out of the workspace.
+workspace_group_assignments = {
+  "<demo-group>" = { permissions = ["USER"] }
+}
+
+group_entitlements = {
+  "<demo-group>" = {
+    workspace_access      = true
+    databricks_sql_access = true
+    allow_cluster_create  = false # must use compute policies
+  }
+}
+
+# ---------------- Unity Catalog ----------------
+catalogs = {
+  "demo_catalog" = {
+    comment      = "Terraform demo - safe to delete"
+    storage_root = "abfss://<container>@<storage-account>.dfs.core.windows.net/demo_catalog" # required if the metastore has no root storage
+    isolated     = true                                                                       # bound to this workspace only
+    grants = {
+      "<you>@example.com" = ["ALL_PRIVILEGES", "MANAGE"]
+      "account users"     = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+      "<demo-group>"      = ["USE_CATALOG"]
+    }
+    schemas = {
+      "bronze" = {
+        comment = "Raw data"
+        grants  = { "<demo-group>" = ["USE_SCHEMA", "SELECT", "MODIFY", "CREATE_TABLE"] }
+      }
+      "gold" = {
+        comment = "Business-ready data"
+        grants  = { "account users" = ["USE_SCHEMA", "SELECT", "READ_VOLUME"] }
+      }
+    }
+  }
+}
+
+volumes = {
+  "demo_catalog.gold.exports" = {
+    comment = "Managed volume"
+  }
+}
+
+storage_credentials = {
+  "demo_cred" = {
+    comment             = "Demo credential (Access Connector)"
+    access_connector_id = "/subscriptions/<sub-id>/resourceGroups/<rg>/providers/Microsoft.Databricks/accessConnectors/<connector>"
+    read_only           = true
+  }
+}
+
+# External locations must not overlap existing ones (or managed catalog storage). Example:
+# external_locations = {
+#   "demo_landing" = {
+#     url        = "abfss://<other-container>@<storage-account>.dfs.core.windows.net/"
+#     credential = "demo_cred"
+#     grants     = { "<demo-group>" = ["READ_FILES"] }
+#   }
+# }
+external_locations = {}
+
+# ---------------- Data quality & classification ----------------
+schema_quality_monitors = {
+  "demo_catalog.gold" = {
+    # Workspace user IDs (databricks current-user me). Email notification destinations are NOT supported here.
+    alert_user_ids = [1234567890123456] # <your-user-id>
+  }
+}
+
+# Known provider bug #5985: fails with "Usage policy ID must not be empty" on accounts with
+# serverless usage policies enabled. Works on accounts without them:
+# data_classification = {
+#   "demo_catalog" = { included_schemas = ["gold"] }
+# }
+data_classification = {}
+
+# ---------------- Governed tags ----------------
+tag_policies = {
+  "demo_environment" = {
+    description = "Demo environment tag"
+    values      = ["dev", "prod"]
+  }
+}
+
+entity_tag_assignments = [
+  { entity_type = "catalogs", entity_name = "demo_catalog", tag_key = "demo_environment", tag_value = "dev" },
+  { entity_type = "schemas", entity_name = "demo_catalog.gold", tag_key = "demo_environment", tag_value = "prod" },
+]
+
+# ABAC needs the masking function to exist first, e.g.
+#   CREATE FUNCTION demo_catalog.gold.mask_string(v STRING) RETURN '****';
+# abac_policies = {
+#   "demo_mask_pii" = {
+#     on_securable_type     = "CATALOG"
+#     on_securable_fullname = "demo_catalog"
+#     policy_type           = "POLICY_TYPE_COLUMN_MASK"
+#     function_name         = "demo_catalog.gold.mask_string"
+#     to_principals         = ["account users"]
+#     except_principals     = ["<demo-group>"]
+#     match_condition       = "hasTag('demo_environment')"
+#   }
+# }
+abac_policies = {}
+
+# ---------------- Secrets ----------------
+secret_scopes = {
+  "demo_scope" = {
+    acls = { "users" = "READ", "<demo-group>" = "MANAGE" }
+  }
+}
+# Secret values: export TF_VAR_secrets='{"demo_scope/test-key":"..."}'
+
+# ---------------- Compute ----------------
+cluster_policies = {
+  "demo_small_jobs" = {
+    description           = "Demo single-node policy"
+    max_clusters_per_user = 1
+    can_use_groups        = ["users", "<demo-group>"]
+    definition_json       = <<-EOT
+      {
+        "num_workers":             { "type": "fixed", "value": 0 },
+        "autotermination_minutes": { "type": "range", "maxValue": 30, "defaultValue": 15 },
+        "custom_tags.team":        { "type": "fixed", "value": "demo" }
+      }
+    EOT
+  }
+}
+
+sql_warehouses = {
+  "demo_warehouse" = {
+    cluster_size      = "2X-Small"
+    auto_stop_mins    = 5
+    tags              = { team = "demo" }
+    can_use_groups    = ["users"]
+    can_manage_groups = ["<demo-group>"]
+  }
+}
+
+# ---------------- Observability ----------------
+# Enabling system schemas is metastore-wide. Uncomment if intended:
+# system_schemas = ["access", "compute", "lakeflow", "query"]
+system_schemas = []
+
+notification_destinations = {
+  "demo_email" = { type = "EMAIL", addresses = ["<you>@example.com"] }
+}

@@ -63,6 +63,9 @@ terraform apply
 - **`databricks_grants` is authoritative.** It revokes any privilege on that catalog or schema that is not declared here. Use `databricks_grant` (singular) instead if you need non-authoritative, additive grants.
 - **Isolated catalogs** (`isolated = true`) are bound to the workspace that creates them automatically. `extra_bindings` adds more workspaces, with `BINDING_TYPE_READ_WRITE` or `BINDING_TYPE_READ_ONLY`.
 - **Data Quality Monitor:** if `alert_user_ids` and `alert_destination_ids` are both empty, `notification_settings` is omitted, which deletes any alert configured in the UI. Manage alerts in one place only.
+- **Data Quality Monitor alerts** accept workspace user IDs (`alert_user_ids`) or Slack, Teams or webhook destinations. **Email notification destinations are rejected by the API.**
+- **Data Classification: known provider bug** ([#5985](https://github.com/databricks/terraform-provider-databricks/issues/5985)). On accounts with serverless usage policies enabled, create fails with `Usage policy ID must not be empty`, because the resource has no `usage_policy_id` field yet. Until it's fixed, enable classification in the UI or leave `data_classification = {}`.
+- **Budget policies** need `CreateBudgetPolicyPermission`, i.e. account admin or billing admin.
 - **Data Classification:** set either `included_schemas` or `excluded_schemas`, not both. If neither is set, all current and future schemas are scanned. `auto_tag_classes` is Public Preview.
 - **Budgets and budget policies** are Public Preview and need the account-level provider.
 - **Tag policies** must exist before governed tags are assigned. `tags.tf` handles this with `depends_on`.

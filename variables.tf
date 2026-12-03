@@ -102,7 +102,7 @@ variable "schema_quality_monitors" {
     excluded_table_full_names = optional(list(string), [])
     alert_user_ids            = optional(list(number), [])
     alert_destination_ids     = optional(list(string), [])
-    alert_destinations        = optional(list(string), []) # names from var.notification_destinations
+    alert_destinations        = optional(list(string), []) # names from var.notification_destinations (Slack/Teams/webhook only, NOT email)
   }))
   default = {}
 }
@@ -112,7 +112,7 @@ variable "data_classification" {
   type = map(object({
     included_schemas = optional(list(string), [])
     excluded_schemas = optional(list(string), [])
-    auto_tag_classes = optional(list(string), []) # e.g. ["class.email", "class.credit_card"] (Public Preview)
+    auto_tag_classes = optional(list(string), []) # e.g. ["class.email_address", "class.credit_card"] (Public Preview)
   }))
   default = {}
 }

@@ -1,0 +1,196 @@
+# Copy to terraform.tfvars and adjust. Do NOT commit real secret values.
+
+account_id        = "00000000-0000-0000-0000-000000000000"
+account_host      = "https://accounts.azuredatabricks.net"
+account_profile   = "ACCOUNT"     # databricks CLI profile, or null to use env vars
+workspace_host    = "https://adb-1234567890123456.7.azuredatabricks.net"
+workspace_profile = "WORKSPACE"
+workspace_id      = 1234567890123456
+
+# ---------------- Billing ----------------
+budgets = {
+  "prod-workspace-monthly" = {
+    monthly_threshold_usd = 10000
+    alert_emails          = ["platform-team@example.com"]
+    workspace_ids         = [1234567890123456]
+  }
+  "team-data-science" = {
+    monthly_threshold_usd = 2500
+    alert_emails          = ["ds-lead@example.com"]
+    tags                  = { "team" = ["data-science"] }
+  }
+}
+
+budget_policies = {
+  "data-science-serverless" = {
+    custom_tags   = { team = "data-science", cost_center = "CC-1001" }
+    workspace_ids = [1234567890123456]
+  }
+}
+
+# ---------------- Identity ----------------
+workspace_group_assignments = {
+  "data-engineers" = { permissions = ["USER"] }
+  "platform-admins" = { permissions = ["ADMIN"] }
+}
+
+# ---------------- Unity Catalog ----------------
+catalogs = {
+  "prod" = {
+    comment  = "Production data"
+    isolated = true
+    grants = {
+      "data-engineers" = ["USE_CATALOG", "USE_SCHEMA", "SELECT", "MODIFY", "CREATE_TABLE"]
+      "analysts"       = ["USE_CATALOG", "USE_SCHEMA", "SELECT"]
+    }
+    extra_bindings = {
+      "9876543210987654" = "BINDING_TYPE_READ_ONLY" # reporting workspace
+    }
+    schemas = {
+      "bronze" = { comment = "Raw ingested data" }
+      "silver" = { comment = "Cleaned data" }
+      "gold" = {
+        comment = "Business-ready data"
+        grants  = { "bi-users" = ["USE_SCHEMA", "SELECT"] }
+      }
+    }
+  }
+}
+
+# ---------------- Data quality & classification ----------------
+schema_quality_monitors = {
+  "prod.silver" = {}
+  "prod.gold" = {
+    alert_user_ids     = [1234567890]
+    alert_destinations = ["data-quality-slack"] # from notification_destinations
+  }
+}
+
+data_classification = {
+  "prod" = {
+    excluded_schemas = ["bronze"]
+    auto_tag_classes = ["class.email", "class.credit_card"]
+  }
+}
+
+# ---------------- Governed tags ----------------
+tag_policies = {
+  "environment" = {
+    description = "Deployment environment"
+    values      = ["dev", "test", "prod"]
+  }
+  "data_owner" = {
+    description = "Owning team (free-form value)"
+  }
+}
+
+entity_tag_assignments = [
+  { entity_type = "catalogs", entity_name = "prod", tag_key = "environment", tag_value = "prod" },
+  { entity_type = "schemas", entity_name = "prod.gold", tag_key = "data_owner", tag_value = "bi-team" },
+]
+
+# ---------------- Secrets ----------------
+secret_scopes = {
+  "app-secrets" = {
+    acls = {
+      "data-engineers" = "READ"
+      "platform-admins" = "MANAGE"
+    }
+  }
+}
+
+# Provide values outside version control, e.g.:
+#   export TF_VAR_secrets='{"app-secrets/api-token":"..."}'
+# secrets = {}
+
+# ---------------- Compute policies ----------------
+cluster_policies = {
+  "small-jobs" = {
+    description           = "Small single-node job clusters"
+    max_clusters_per_user = 2
+    can_use_groups        = ["data-engineers"]
+    definition_json       = <<-EOT
+      {
+        "num_workers":             { "type": "fixed", "value": 0 },
+        "autotermination_minutes": { "type": "range", "maxValue": 60, "defaultValue": 30 },
+        "custom_tags.team":        { "type": "fixed", "value": "data-engineering" },
+        "data_security_mode":      { "type": "fixed", "value": "USER_ISOLATION" }
+      }
+    EOT
+  }
+  "personal-compute" = {
+    policy_family_id = "personal-vm"
+    can_use_groups   = ["analysts"]
+  }
+}
+
+# ---------------- Storage ----------------
+storage_credentials = {
+  "prod-adls-cred" = {
+    comment             = "Access connector for prod ADLS"
+    access_connector_id = "/subscriptions/<sub>/resourceGroups/<rg>/providers/Microsoft.Databricks/accessConnectors/<connector>"
+    grants              = { "platform-admins" = ["CREATE_EXTERNAL_LOCATION"] }
+  }
+}
+
+external_locations = {
+  "prod-landing" = {
+    url        = "abfss://landing@<storageaccount>.dfs.core.windows.net/"
+    credential = "prod-adls-cred"
+    grants     = { "data-engineers" = ["READ_FILES", "WRITE_FILES", "CREATE_EXTERNAL_VOLUME"] }
+  }
+}
+
+volumes = {
+  "prod.bronze.landing" = {
+    volume_type      = "EXTERNAL"
+    storage_location = "abfss://landing@<storageaccount>.dfs.core.windows.net/files"
+    grants           = { "data-engineers" = ["READ_VOLUME", "WRITE_VOLUME"] }
+  }
+  "prod.gold.exports" = {
+    grants = { "bi-users" = ["READ_VOLUME"] }
+  }
+}
+
+# ---------------- ABAC ----------------
+# Create the functions first, e.g.:
+#   CREATE FUNCTION prod.gold.mask_string(v STRING) RETURN '****';
+abac_policies = {
+  "mask_pii_columns" = {
+    on_securable_type     = "CATALOG"
+    on_securable_fullname = "prod"
+    policy_type           = "POLICY_TYPE_COLUMN_MASK"
+    function_name         = "prod.gold.mask_string"
+    to_principals         = ["account users"]
+    except_principals     = ["platform-admins"]
+    match_condition       = "hasTag('pii')"
+  }
+}
+
+# ---------------- SQL warehouses ----------------
+sql_warehouses = {
+  "bi-serverless" = {
+    cluster_size      = "Small"
+    max_num_clusters  = 2
+    auto_stop_mins    = 10
+    tags              = { team = "bi" }
+    can_use_groups    = ["analysts", "bi-users"]
+    can_manage_groups = ["platform-admins"]
+  }
+}
+
+# ---------------- Entitlements ----------------
+group_entitlements = {
+  "analysts"       = { workspace_access = true, databricks_sql_access = true }
+  "data-engineers" = { workspace_access = true, databricks_sql_access = true, allow_cluster_create = false }
+}
+
+# ---------------- Observability ----------------
+system_schemas = ["access", "compute", "lakeflow", "query"]
+
+notification_destinations = {
+  "platform-email"     = { type = "EMAIL", addresses = ["platform-team@example.com"] }
+  "data-quality-slack" = { type = "SLACK" }
+}
+# Webhook URLs: keep out of files, e.g.
+#   export TF_VAR_notification_webhook_urls='{"data-quality-slack":"https://hooks.slack.com/services/..."}'

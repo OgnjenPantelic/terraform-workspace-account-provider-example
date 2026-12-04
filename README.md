@@ -4,27 +4,27 @@ Terraform automation for Databricks account and workspace configuration. All inp
 
 > **Disclaimer:** Please note that this Terraform template is provided as an example to help illustrate a possible implementation. It is not a production-ready solution or a substitute for reviewing your requirements. Please adapt and validate it for your environment, including security, access controls, networking, provider and module versions, and expected costs, before using it. You are responsible for testing the configuration and any changes made to it.
 
-| Area | File | Resources | Provider |
-|---|---|---|---|
-| Budgets | `billing.tf` | `databricks_budget` | account |
-| Budget policies (serverless tags) | `billing.tf` | `databricks_budget_policy` | account |
-| Workspace assignment of groups | `identity.tf` | `databricks_mws_permission_assignment`, `data.databricks_group` | account |
-| Catalogs / schemas | `unity_catalog.tf` | `databricks_catalog`, `databricks_schema` | workspace |
-| Catalog ↔ workspace binding | `unity_catalog.tf` | `databricks_workspace_binding` | workspace |
-| UC permissions | `unity_catalog.tf` | `databricks_grants` (catalog, schema) | workspace |
-| Data Quality Monitoring | `data_quality.tf` | `databricks_data_quality_monitor` (schema anomaly detection) | workspace |
-| Data Classification | `data_quality.tf` | `databricks_data_classification_catalog_config` | workspace |
-| Governed tags | `tags.tf` | `databricks_tag_policy`, `databricks_entity_tag_assignment` | workspace |
-| Secrets | `secrets.tf` | `databricks_secret_scope`, `databricks_secret`, `databricks_secret_acl` | workspace |
-| Compute policies | `compute.tf` | `databricks_cluster_policy`, `databricks_permissions` (CAN_USE) | workspace |
-| Storage credentials / external locations / volumes | `storage.tf` | `databricks_storage_credential`, `databricks_external_location`, `databricks_volume`, `databricks_grants` | workspace |
-| ABAC row filters / column masks | `abac.tf` | `databricks_policy_info` | workspace |
-| SQL warehouses | `warehouses.tf` | `databricks_sql_endpoint`, `databricks_permissions` (CAN_USE / CAN_MANAGE) | workspace |
-| Entitlements | `entitlements.tf` | `databricks_entitlements`, `data.databricks_group` | workspace |
-| System tables | `observability.tf` | `databricks_system_schema` | workspace (metastore-wide) |
-| Notification destinations | `observability.tf` | `databricks_notification_destination` (email, Slack, Teams, webhook) | workspace |
+| Area | File | Purpose | Documentation | Resources | Provider |
+|---|---|---|---|---|---|
+| Budgets | `billing.tf` | Tracks spend and emails alerts when a monthly threshold is exceeded | [Budgets](https://learn.microsoft.com/en-us/azure/databricks/admin/account-settings/budgets) | `databricks_budget` | account |
+| Budget policies (serverless tags) | `billing.tf` | Tags serverless usage automatically for cost attribution and chargeback | [Serverless usage policies](https://learn.microsoft.com/en-us/azure/databricks/admin/usage/budget-policies) | `databricks_budget_policy` | account |
+| Workspace assignment of groups | `identity.tf` | Adds existing account-level groups to the workspace as users or admins | [Manage groups](https://learn.microsoft.com/en-us/azure/databricks/admin/users-groups/manage-groups) | `databricks_mws_permission_assignment`, `data.databricks_group` | account |
+| Catalogs / schemas | `unity_catalog.tf` | Creates catalogs and schemas | [Create catalogs](https://learn.microsoft.com/en-us/azure/databricks/catalogs/create-catalog) | `databricks_catalog`, `databricks_schema` | workspace |
+| Catalog ↔ workspace binding | `unity_catalog.tf` | Restricts isolated catalogs to specific workspaces (read-write or read-only) | [Workspace-catalog binding](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/access-control/workspace-catalog-binding) | `databricks_workspace_binding` | workspace |
+| UC permissions | `unity_catalog.tf` | Grants privileges on catalogs and schemas | [Manage privileges](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/manage-privileges/) | `databricks_grants` (catalog, schema) | workspace |
+| Data Quality Monitoring | `data_quality.tf` | Enables anomaly detection on schemas, with optional alerts | [Data quality monitoring](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/data-quality-monitoring/) | `databricks_data_quality_monitor` (schema anomaly detection) | workspace |
+| Data Classification | `data_quality.tf` | Scans catalogs to detect and tag sensitive data (PII) | [Data Classification](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/data-classification) | `databricks_data_classification_catalog_config` | workspace |
+| Governed tags | `tags.tf` | Defines allowed tag keys and values and assigns tags to UC objects | [Governed tags](https://learn.microsoft.com/en-us/azure/databricks/admin/governed-tags/) | `databricks_tag_policy`, `databricks_entity_tag_assignment` | workspace |
+| Secrets | `secrets.tf` | Creates secret scopes and secrets, and controls who can read or manage them | [Secret management](https://learn.microsoft.com/en-us/azure/databricks/security/secrets/) | `databricks_secret_scope`, `databricks_secret`, `databricks_secret_acl` | workspace |
+| Compute policies | `compute.tf` | Restricts cluster configuration and controls who can use each policy | [Compute policies](https://learn.microsoft.com/en-us/azure/databricks/admin/clusters/policies) | `databricks_cluster_policy`, `databricks_permissions` (CAN_USE) | workspace |
+| Storage credentials / external locations / volumes | `storage.tf` | Connects UC to cloud storage and creates volumes for files, with grants | [Cloud storage](https://learn.microsoft.com/en-us/azure/databricks/connect/unity-catalog/cloud-storage/) · [Volumes](https://learn.microsoft.com/en-us/azure/databricks/volumes/) | `databricks_storage_credential`, `databricks_external_location`, `databricks_volume`, `databricks_grants` | workspace |
+| ABAC row filters / column masks | `abac.tf` | Applies tag-based row filters and column masks across tables | [ABAC](https://learn.microsoft.com/en-us/azure/databricks/data-governance/unity-catalog/abac/) | `databricks_policy_info` | workspace |
+| SQL warehouses | `warehouses.tf` | Creates SQL warehouses and controls who can use or manage them | [Create a SQL warehouse](https://learn.microsoft.com/en-us/azure/databricks/compute/sql-warehouse/create) | `databricks_sql_endpoint`, `databricks_permissions` (CAN_USE / CAN_MANAGE) | workspace |
+| Entitlements | `entitlements.tf` | Sets workspace access, SQL access and cluster creation rights per group | [Manage entitlements](https://learn.microsoft.com/en-us/azure/databricks/security/auth/entitlements) | `databricks_entitlements`, `data.databricks_group` | workspace |
+| System tables | `observability.tf` | Enables system table schemas for audit, usage and lineage data | [System tables](https://learn.microsoft.com/en-us/azure/databricks/admin/system-tables/) | `databricks_system_schema` | workspace (metastore-wide) |
+| Notification destinations | `observability.tf` | Creates reusable alert targets for jobs, SQL alerts and monitors | [Notification destinations](https://learn.microsoft.com/en-us/azure/databricks/admin/workspace-settings/notification-destinations) | `databricks_notification_destination` (email, Slack, Teams, webhook) | workspace |
 
-Written against `databricks/databricks` provider **~> 1.146**.
+Written against `databricks/databricks` provider **~> 1.146**. Documentation links point to the Azure Databricks docs; AWS and GCP equivalents are at [docs.databricks.com](https://docs.databricks.com). Terraform resource reference: [registry.terraform.io/providers/databricks/databricks](https://registry.terraform.io/providers/databricks/databricks/latest/docs).
 
 ## Prerequisites
 

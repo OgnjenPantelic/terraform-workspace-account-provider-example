@@ -1,3 +1,5 @@
+# Terraform and Databricks provider version requirements (and optional remote backend)
+
 terraform {
   required_version = ">= 1.11.0" # write-only args for webhook URLs
 

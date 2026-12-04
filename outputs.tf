@@ -1,3 +1,5 @@
+# Outputs: IDs and names of created resources (budgets, catalogs, schemas, warehouses, volumes, etc.)
+
 output "budget_ids" {
   value = { for k, v in databricks_budget.this : k => v.budget_configuration_id }
 }

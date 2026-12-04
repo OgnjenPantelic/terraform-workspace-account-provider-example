@@ -1,3 +1,5 @@
+# Input variables: defines the configuration structure for every module (see terraform.tfvars.example)
+
 ############################################
 # Connection
 ############################################

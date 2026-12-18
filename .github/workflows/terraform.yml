@@ -1,0 +1,124 @@
+# Plan on pull requests, apply on merge to main. Only the roots affected by the change run.
+# Apply order: account -> workspaces/<env> -> catalogs/<env>.
+# Prod (and account, which affects every workspace) waits for approval through the "prod"
+# GitHub environment: Settings -> Environments -> prod -> Required reviewers. Dev/test use "nonprod".
+#
+# Authentication: an Entra ID service principal with a federated credential for this repo (OIDC),
+# so no client secret is stored. Set repository or environment variables:
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
+# Optional repository secrets (JSON): TF_VAR_SECRETS, TF_VAR_NOTIFICATION_WEBHOOK_URLS
+
+name: terraform
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: # plan + apply every root
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+concurrency:
+  group: terraform-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false # never cancel a running apply
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      account: ${{ steps.detect.outputs.account }}
+      workspaces: ${{ steps.detect.outputs.workspaces }}
+      catalogs: ${{ steps.detect.outputs.catalogs }}
+      roots: ${{ steps.detect.outputs.roots }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          case "$EVENT" in
+            pull_request)      base="$PR_BASE" ;;
+            workflow_dispatch) base="" ;; # everything
+            *)                 base="$PUSH_BEFORE" ;;
+          esac
+          scripts/changed-roots.sh "$base" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+
+  # ------------------------------------------------------------------ offline tests (mocked providers)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.14.0"
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: scripts/run-tests.sh
+
+  # ------------------------------------------------------------------ PR: plan every affected root
+  plan:
+    needs: [changes, test]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.roots != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        root: ${{ fromJSON(needs.changes.outputs.roots) }}
+    uses: ./.github/workflows/terraform-root.yml
+    with:
+      root: ${{ matrix.root }}
+      command: plan
+      environment: plan
+    secrets: inherit
+
+  # ------------------------------------------------------------------ main: apply in layer order
+  apply-account:
+    needs: [changes, test]
+    if: github.event_name != 'pull_request' && needs.changes.outputs.account == 'true'
+    uses: ./.github/workflows/terraform-root.yml
+    with:
+      root: account
+      command: apply
+      environment: prod # account changes affect every workspace
+    secrets: inherit
+
+  apply-workspaces:
+    needs: [changes, test, apply-account]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
+      && needs.changes.outputs.workspaces != '[]'
+      && needs.apply-account.result != 'failure'
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.changes.outputs.workspaces) }}
+    uses: ./.github/workflows/terraform-root.yml
+    with:
+      root: workspaces/${{ matrix.env }}
+      command: apply
+      environment: ${{ matrix.env == 'prod' && 'prod' || 'nonprod' }}
+    secrets: inherit
+
+  apply-catalogs:
+    needs: [changes, test, apply-workspaces]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
+      && needs.changes.outputs.catalogs != '[]'
+      && needs.apply-workspaces.result != 'failure'
+    strategy:
+      fail-fast: false
+      matrix:
+        env: ${{ fromJSON(needs.changes.outputs.catalogs) }}
+    uses: ./.github/workflows/terraform-root.yml
+    with:
+      root: catalogs/${{ matrix.env }}
+      command: apply
+      environment: ${{ matrix.env == 'prod' && 'prod' || 'nonprod' }}
+    secrets: inherit

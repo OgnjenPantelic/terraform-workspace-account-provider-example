@@ -1,0 +1,119 @@
+# Azure DevOps: plan on pull requests, apply on merge to main. Only the roots affected by the change run.
+# Apply order: account -> workspaces/<env> -> catalogs/<env>.
+#
+# Setup:
+#   - Service connection "databricks-terraform" (Azure Resource Manager, workload identity federation),
+#     backed by an Entra ID service principal that is a Databricks account admin, has the needed
+#     workspace / Unity Catalog privileges and "Storage Blob Data Contributor" on the state container.
+#   - Environments "nonprod" and "prod" (Pipelines -> Environments). Add an approval check on "prod".
+#   - Branch policy on main: build validation with this pipeline, so PRs get a plan.
+#   - Optional secret variables: TF_VAR_SECRETS, TF_VAR_NOTIFICATION_WEBHOOK_URLS (JSON).
+
+trigger:
+  branches:
+    include: [main]
+
+pr:
+  branches:
+    include: [main]
+
+variables:
+  serviceConnection: databricks-terraform
+  terraformVersion: 1.14.5
+
+pool:
+  vmImage: ubuntu-latest
+
+stages:
+  - stage: Detect
+    jobs:
+      - job: changes
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - bash: |
+              # PR builds check out a merge commit and merges to main create one, so HEAD^1 is the
+              # target branch before this change. Manual runs plan/apply everything.
+              if [[ "$(Build.Reason)" == "Manual" ]]; then base=""; else base="HEAD^1"; fi
+              head="HEAD"
+              scripts/changed-roots.sh "$base" "$head" | tee changes.txt
+              while IFS='=' read -r k v; do
+                # account=true, workspaces=["dev"] -> ",dev," style lists for easy contains() checks
+                list=$(echo "$v" | tr -d '[]"' )
+                echo "##vso[task.setvariable variable=$k;isOutput=true],$list,"
+              done < changes.txt
+            name: detect
+            displayName: Detect changed roots
+
+  # ------------------------------------------------------------------ offline tests (mocked providers)
+  - stage: Test
+    dependsOn: []
+    jobs:
+      - job: test
+        steps:
+          - checkout: self
+          - bash: |
+              set -euo pipefail
+              curl -sSfL -o tf.zip "https://releases.hashicorp.com/terraform/$(terraformVersion)/terraform_$(terraformVersion)_linux_amd64.zip"
+              unzip -oq tf.zip -d "$(Agent.ToolsDirectory)/terraform"
+              echo "##vso[task.prependpath]$(Agent.ToolsDirectory)/terraform"
+            displayName: Install Terraform
+          - bash: terraform fmt -check -recursive -diff
+            displayName: Format check
+          - bash: scripts/run-tests.sh
+            displayName: terraform test + script tests
+
+  # ------------------------------------------------------------------ PR: plan every affected root
+  - stage: Plan
+    dependsOn: [Detect, Test]
+    condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - ${{ each root in split('account,workspaces/dev,workspaces/test,workspaces/prod,catalogs/dev,catalogs/test,catalogs/prod', ',') }}:
+          - template: pipelines/terraform-root.yml
+            parameters:
+              root: ${{ root }}
+              command: plan
+              serviceConnection: ${{ variables.serviceConnection }}
+              terraformVersion: ${{ variables.terraformVersion }}
+              condition: contains(stageDependencies.Detect.changes.outputs['detect.roots'], ',${{ root }},')
+
+  # ------------------------------------------------------------------ main: apply in layer order
+  - stage: Account
+    dependsOn: [Detect, Test]
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), contains(dependencies.Detect.outputs['changes.detect.account'], 'true'))
+    jobs:
+      - template: pipelines/terraform-root.yml
+        parameters:
+          root: account
+          command: apply
+          environment: prod # account changes affect every workspace
+          serviceConnection: ${{ variables.serviceConnection }}
+          terraformVersion: ${{ variables.terraformVersion }}
+
+  - stage: Workspaces
+    dependsOn: [Detect, Test, Account]
+    condition: and(not(failed()), not(canceled()), eq(dependencies.Test.result, 'Succeeded'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), ne(dependencies.Detect.outputs['changes.detect.workspaces'], ',,'))
+    jobs:
+      - ${{ each env in split('dev,test,prod', ',') }}:
+          - template: pipelines/terraform-root.yml
+            parameters:
+              root: workspaces/${{ env }}
+              command: apply
+              environment: ${{ iif(eq(env, 'prod'), 'prod', 'nonprod') }}
+              serviceConnection: ${{ variables.serviceConnection }}
+              terraformVersion: ${{ variables.terraformVersion }}
+              condition: contains(stageDependencies.Detect.changes.outputs['detect.workspaces'], ',${{ env }},')
+
+  - stage: Catalogs
+    dependsOn: [Detect, Test, Workspaces]
+    condition: and(not(failed()), not(canceled()), eq(dependencies.Test.result, 'Succeeded'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), ne(dependencies.Detect.outputs['changes.detect.catalogs'], ',,'))
+    jobs:
+      - ${{ each env in split('dev,test,prod', ',') }}:
+          - template: pipelines/terraform-root.yml
+            parameters:
+              root: catalogs/${{ env }}
+              command: apply
+              environment: ${{ iif(eq(env, 'prod'), 'prod', 'nonprod') }}
+              serviceConnection: ${{ variables.serviceConnection }}
+              terraformVersion: ${{ variables.terraformVersion }}
+              condition: contains(stageDependencies.Detect.changes.outputs['detect.catalogs'], ',${{ env }},')

@@ -1,0 +1,96 @@
+# Reusable workflow: init + plan (+ apply) for one Terraform root. Called by terraform.yml.
+
+name: terraform-root
+
+on:
+  workflow_call:
+    inputs:
+      root:
+        description: "Root folder, e.g. account, workspaces/dev, catalogs/prod"
+        type: string
+        required: true
+      command:
+        description: "plan | apply"
+        type: string
+        required: true
+      environment:
+        description: "GitHub environment (plan | nonprod | prod). Approval rules live on the environment."
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+jobs:
+  terraform:
+    name: ${{ inputs.command }} ${{ inputs.root }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.root }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      DATABRICKS_AUTH_TYPE: azure-cli # Databricks provider reuses the azure/login session
+      ARM_USE_CLI: "true"             # so does the azurerm state backend
+      TF_VAR_secrets: ${{ secrets.TF_VAR_SECRETS }}
+      TF_VAR_notification_webhook_urls: ${{ secrets.TF_VAR_NOTIFICATION_WEBHOOK_URLS }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.14.0"
+          terraform_wrapper: false
+
+      - name: Init
+        run: |
+          backend="$GITHUB_WORKSPACE/backend.hcl"
+          terraform init -backend-config="$backend"
+
+      - name: Format and validate
+        run: |
+          terraform fmt -check -diff
+          terraform validate -no-color
+
+      - name: Plan
+        id: plan
+        run: |
+          set +e
+          terraform plan -var-file=env.tfvars -out=tfplan -no-color -detailed-exitcode > plan.txt 2>&1
+          code=$?
+          set -e
+          cat plan.txt
+          [[ $code -eq 1 ]] && exit 1
+          echo "changes=$([[ $code -eq 2 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Comment plan on PR
+        if: inputs.command == 'plan' && github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOT: ${{ inputs.root }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "### Terraform plan: \`$ROOT\`"
+            echo '<details><summary>Show plan</summary>'
+            echo
+            echo '```'
+            tail -c 60000 plan.txt # PR comments are limited to 65k characters
+            echo '```'
+            echo '</details>'
+          } > comment.md
+          gh pr comment "$PR" --body-file comment.md
+
+      - name: Apply
+        if: inputs.command == 'apply' && steps.plan.outputs.changes == 'true'
+        run: terraform apply -no-color tfplan

@@ -5,3 +5,10 @@ crash.log
 terraform.tfvars
 *.auto.tfvars
 *.plan
+
+# CI artifacts
+tfplan
+plan.txt
+comment.md
+backend_override.tf
+modules/**/.terraform.lock.hcl

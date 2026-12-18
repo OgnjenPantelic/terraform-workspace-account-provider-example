@@ -1,0 +1,8 @@
+# Shared remote state settings for every root. Copy to backend.hcl and commit it (no secrets).
+# Each root sets its own state key (account.tfstate, workspaces/<env>.tfstate, catalogs/<env>.tfstate).
+#
+#   cd workspaces/dev && terraform init -backend-config=../../backend.hcl
+
+resource_group_name  = "rg-tfstate"
+storage_account_name = "sttfstatedatabricks"
+container_name       = "tfstate"

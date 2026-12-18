@@ -20,6 +20,7 @@ Terraform for configuring a Databricks account with several workspaces (dev, tes
 ├── catalogs/{dev,test,prod}   # ONE state per environment -> module "catalog"
 ├── backend.hcl.example        # shared remote state settings (each root sets its own key)
 ├── scripts/changed-roots.sh   # works out which roots a change affects (used by both pipelines)
+├── scripts/run-tests.sh       # runs all offline tests (terraform test + script tests)
 ├── .github/workflows/         # GitHub Actions: plan on PR, apply on merge
 └── azure-pipelines.yml        # Azure DevOps: same flow (templates in pipelines/)
 ```
@@ -100,6 +101,22 @@ terraform plan -var-file=env.tfvars -var=workspace_profile=DEV
 ```
 
 For `account/`, use `-backend-config=../backend.hcl -var=account_profile=ACCOUNT -var=metastore_workspace_profile=PROD`. In CI, leave the profiles unset; authentication comes from the environment.
+
+## Tests
+
+Everything below runs offline, without credentials, in a few seconds per root:
+
+```bash
+scripts/run-tests.sh
+```
+
+- **`terraform test` with mocked providers:**
+  - `modules/*/tests`: module logic, such as isolation defaults, bindings, grants only where declared, volume handling, how alert destinations resolve, and the input validations.
+  - `account/tests`: group assignment across workspaces, and resolving workspace keys to IDs in budgets.
+  - `<root>/tests`: every `env.tfvars.example` converts to the module types and produces the expected objects.
+- **`tests/changed-roots.test.sh`:** which roots CI plans and applies for a given change, including the ordering, de-duplication and fallback for a first push.
+
+Both pipelines run these on every PR and before any apply.
 
 ## CI/CD
 

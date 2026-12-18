@@ -51,9 +51,21 @@ jobs:
           esac
           scripts/changed-roots.sh "$base" "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
 
+  # ------------------------------------------------------------------ offline tests (mocked providers)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.14.0"
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: scripts/run-tests.sh
+
   # ------------------------------------------------------------------ PR: plan every affected root
   plan:
-    needs: changes
+    needs: [changes, test]
     if: github.event_name == 'pull_request' && needs.changes.outputs.roots != '[]'
     strategy:
       fail-fast: false
@@ -68,7 +80,7 @@ jobs:
 
   # ------------------------------------------------------------------ main: apply in layer order
   apply-account:
-    needs: changes
+    needs: [changes, test]
     if: github.event_name != 'pull_request' && needs.changes.outputs.account == 'true'
     uses: ./.github/workflows/terraform-root.yml
     with:
@@ -78,9 +90,9 @@ jobs:
     secrets: inherit
 
   apply-workspaces:
-    needs: [changes, apply-account]
+    needs: [changes, test, apply-account]
     if: >-
-      !cancelled() && github.event_name != 'pull_request'
+      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
       && needs.changes.outputs.workspaces != '[]'
       && needs.apply-account.result != 'failure'
     strategy:
@@ -95,9 +107,9 @@ jobs:
     secrets: inherit
 
   apply-catalogs:
-    needs: [changes, apply-workspaces]
+    needs: [changes, test, apply-workspaces]
     if: >-
-      !cancelled() && github.event_name != 'pull_request'
+      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
       && needs.changes.outputs.catalogs != '[]'
       && needs.apply-workspaces.result != 'failure'
     strategy:

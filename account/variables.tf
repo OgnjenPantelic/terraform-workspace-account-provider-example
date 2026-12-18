@@ -48,6 +48,11 @@ variable "budgets" {
     tags                  = optional(map(list(string)), {})
   }))
   default = {}
+
+  validation {
+    condition     = alltrue(flatten([for b in values(var.budgets) : [for w in b.workspaces : contains(keys(var.workspaces), w)]]))
+    error_message = "budgets[*].workspaces must only contain keys of var.workspaces (e.g. dev, test, prod)."
+  }
 }
 
 variable "budget_policies" {
@@ -58,6 +63,11 @@ variable "budget_policies" {
     workspace_ids = optional(list(number), [])
   }))
   default = {}
+
+  validation {
+    condition     = alltrue(flatten([for p in values(var.budget_policies) : [for w in p.workspaces : contains(keys(var.workspaces), w)]]))
+    error_message = "budget_policies[*].workspaces must only contain keys of var.workspaces (e.g. dev, test, prod)."
+  }
 }
 
 variable "system_schemas" {

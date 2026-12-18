@@ -10,7 +10,7 @@
 #   roots=["account","workspaces/dev","workspaces/prod","catalogs/dev"]   # all, in apply order
 #
 # Rules: a change in a root folder affects that root; a change in modules/<x> affects every
-# root that uses it; a change to CI files or scripts affects everything.
+# root that uses it; a change to CI files (once copied from ci-examples/) or scripts affects everything.
 set -euo pipefail
 
 ENVS=(dev test prod)
@@ -38,7 +38,7 @@ while IFS= read -r f; do
     catalogs/*/*) add cat "$(cut -d/ -f2 <<<"$f")" ;;
     modules/workspace-config/*) for e in "${ENVS[@]}"; do add ws "$e"; done ;;
     modules/catalog/*) for e in "${ENVS[@]}"; do add cat "$e"; done ;;
-    backend.hcl | scripts/* | .github/workflows/* | azure-pipelines.yml)
+    backend.hcl | scripts/* | .github/workflows/* | azure-pipelines.yml | pipelines/*)
       account=true
       for e in "${ENVS[@]}"; do add ws "$e"; add cat "$e"; done
       ;;

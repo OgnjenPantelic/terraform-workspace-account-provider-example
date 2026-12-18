@@ -1,3 +1,6 @@
+# EXAMPLE ONLY: not active in this repo. To use it, copy both files in ci-examples/github-actions/
+# to .github/workflows/ in your repo.
+#
 # Plan on pull requests, apply on merge to main. Only the roots affected by the change run.
 # Apply order: account -> workspaces/<env> -> catalogs/<env>.
 # Prod (and account, which affects every workspace) waits for approval through the "prod"

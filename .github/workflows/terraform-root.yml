@@ -39,7 +39,7 @@ jobs:
       TF_VAR_secrets: ${{ secrets.TF_VAR_SECRETS }}
       TF_VAR_notification_webhook_urls: ${{ secrets.TF_VAR_NOTIFICATION_WEBHOOK_URLS }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - uses: azure/login@v2
         with:

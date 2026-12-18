@@ -135,6 +135,8 @@ Both pipelines follow the same flow:
 2. Add repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. Optionally add the secrets `TF_VAR_SECRETS` and `TF_VAR_NOTIFICATION_WEBHOOK_URLS` (JSON).
 3. Create the environments `plan`, `nonprod` and `prod`, and add **required reviewers** on `prod`.
 
+Until `AZURE_CLIENT_ID` is set, the workflow only runs the offline tests and skips plan and apply.
+
 **Azure DevOps** (`azure-pipelines.yml`, `pipelines/`)
 1. Create an Azure Resource Manager service connection named `databricks-terraform`, using **workload identity federation**.
 2. Create the environments `nonprod` and `prod`, and add an **approval check** on `prod`.

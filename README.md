@@ -21,8 +21,9 @@ Terraform for configuring a Databricks account with several workspaces (dev, tes
 ├── backend.hcl.example        # shared remote state settings (each root sets its own key)
 ├── scripts/changed-roots.sh   # works out which roots a change affects (used by both pipelines)
 ├── scripts/run-tests.sh       # runs all offline tests (terraform test + script tests)
-├── .github/workflows/         # GitHub Actions: plan on PR, apply on merge
-└── azure-pipelines.yml        # Azure DevOps: same flow (templates in pipelines/)
+└── ci-examples/               # example pipelines, NOT active in this repo
+    ├── github-actions/        # copy to .github/workflows/
+    └── azure-devops/          # copy azure-pipelines.yml + pipelines/ to the repo root
 ```
 
 **Why it's split this way**
@@ -116,11 +117,11 @@ scripts/run-tests.sh
   - `<root>/tests`: every `env.tfvars.example` converts to the module types and produces the expected objects.
 - **`tests/changed-roots.test.sh`:** which roots CI plans and applies for a given change, including the ordering, de-duplication and fallback for a first push.
 
-Both pipelines run these on every PR and before any apply.
+Both example pipelines run these on every PR and before any apply.
 
 ## CI/CD
 
-> **Note:** The CI/CD pipelines are reference examples and haven't been run in your environment. Expect to adjust authentication, service connections and environment names for your setup.
+> **Note:** The pipelines in `ci-examples/` are reference examples. They are not active in this repo and haven't been run in your environment. Copy the one you need into place (see below) and expect to adjust authentication, service connections and environment names for your setup.
 
 Both pipelines follow the same flow:
 - **Pull request:** `scripts/changed-roots.sh` works out which roots the change affects. Each one is formatted, validated and planned. On GitHub, the plan is posted as a PR comment.
@@ -130,16 +131,20 @@ Both pipelines follow the same flow:
 - **Merge to main:** apply in layer order (`account` → `workspaces` → `catalogs`), affected roots only. Dev and test apply straight away. **Prod and `account/` wait for an approval**, because `account/` affects every workspace.
 - **Authentication:** Entra ID workload identity federation (OIDC), so no client secrets are stored. Terraform reuses the Azure CLI session for both the Databricks provider (`DATABRICKS_AUTH_TYPE=azure-cli`) and the state backend.
 
-**GitHub Actions** (`.github/workflows/terraform.yml`, `terraform-root.yml`)
-1. Create an Entra ID app registration or service principal. Give it **federated credentials** for this repo with the subjects `repo:<org>/<repo>:environment:plan`, `...:environment:nonprod` and `...:environment:prod`.
-2. Add repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. Optionally add the secrets `TF_VAR_SECRETS` and `TF_VAR_NOTIFICATION_WEBHOOK_URLS` (JSON).
-3. Create the environments `plan`, `nonprod` and `prod`, and add **required reviewers** on `prod`.
+**GitHub Actions** (`ci-examples/github-actions/`)
+1. Copy `terraform.yml` and `terraform-root.yml` to `.github/workflows/` in your repo.
+2. Create an Entra ID app registration or service principal. Give it **federated credentials** for this repo with the subjects `repo:<org>/<repo>:environment:plan`, `...:environment:nonprod` and `...:environment:prod`.
+3. Add repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`. Optionally add the secrets `TF_VAR_SECRETS` and `TF_VAR_NOTIFICATION_WEBHOOK_URLS` (JSON).
+4. Create the environments `plan`, `nonprod` and `prod`, and add **required reviewers** on `prod`.
 
-**Azure DevOps** (`azure-pipelines.yml`, `pipelines/`)
-1. Create an Azure Resource Manager service connection named `databricks-terraform`, using **workload identity federation**.
-2. Create the environments `nonprod` and `prod`, and add an **approval check** on `prod`.
-3. Add a branch policy on `main` with build validation using this pipeline, so PRs get a plan.
-4. Optionally add the secret variables `TF_VAR_SECRETS` and `TF_VAR_NOTIFICATION_WEBHOOK_URLS` (JSON).
+Until `AZURE_CLIENT_ID` is set, the workflow only runs the offline tests and skips plan and apply.
+
+**Azure DevOps** (`ci-examples/azure-devops/`)
+1. Copy `azure-pipelines.yml` and the `pipelines/` folder to the root of your repo, and create a pipeline from `azure-pipelines.yml`.
+2. Create an Azure Resource Manager service connection named `databricks-terraform`, using **workload identity federation**.
+3. Create the environments `nonprod` and `prod`, and add an **approval check** on `prod`.
+4. Add a branch policy on `main` with build validation using this pipeline, so PRs get a plan.
+5. Optionally add the secret variables `TF_VAR_SECRETS` and `TF_VAR_NOTIFICATION_WEBHOOK_URLS` (JSON).
 
 Notes:
 - The apply job re-plans after the approval and applies that plan. Reviewers approve based on the PR plan.
@@ -151,7 +156,7 @@ Notes:
 - **New environment** (e.g. `uat`):
   1. Copy `workspaces/test` and `catalogs/test` to `uat`, and change the state `key` in `versions.tf` and `local.env` in `catalogs/uat/main.tf`.
   2. Add the workspace to `account/env.tfvars`.
-  3. Add `uat` to `ENVS` in `scripts/changed-roots.sh` and to the env lists in `azure-pipelines.yml`.
+  3. Add `uat` to `ENVS` in `scripts/changed-roots.sh`, and to the env lists in `azure-pipelines.yml` if you use Azure DevOps.
 
 ## Bringing existing objects under Terraform
 

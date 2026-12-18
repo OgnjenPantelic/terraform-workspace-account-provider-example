@@ -1,3 +1,6 @@
+# EXAMPLE ONLY: not active in this repo. To use it, copy azure-pipelines.yml and the pipelines/
+# folder from ci-examples/azure-devops/ to the root of your repo, then create the pipeline in Azure DevOps.
+#
 # Azure DevOps: plan on pull requests, apply on merge to main. Only the roots affected by the change run.
 # Apply order: account -> workspaces/<env> -> catalogs/<env>.
 #
@@ -92,7 +95,7 @@ stages:
 
   - stage: Workspaces
     dependsOn: [Detect, Test, Account]
-    condition: and(not(failed()), not(canceled()), eq(dependencies.Test.result, 'Succeeded'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), ne(dependencies.Detect.outputs['changes.detect.workspaces'], ',,'))
+    condition: and(not(failed()), not(canceled()), ne(dependencies.Account.result, 'Failed'), eq(dependencies.Test.result, 'Succeeded'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), ne(dependencies.Detect.outputs['changes.detect.workspaces'], ',,'))
     jobs:
       - ${{ each env in split('dev,test,prod', ',') }}:
           - template: pipelines/terraform-root.yml
@@ -105,8 +108,8 @@ stages:
               condition: contains(stageDependencies.Detect.changes.outputs['detect.workspaces'], ',${{ env }},')
 
   - stage: Catalogs
-    dependsOn: [Detect, Test, Workspaces]
-    condition: and(not(failed()), not(canceled()), eq(dependencies.Test.result, 'Succeeded'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), ne(dependencies.Detect.outputs['changes.detect.catalogs'], ',,'))
+    dependsOn: [Detect, Test, Account, Workspaces]
+    condition: and(not(failed()), not(canceled()), ne(dependencies.Account.result, 'Failed'), ne(dependencies.Workspaces.result, 'Failed'), eq(dependencies.Test.result, 'Succeeded'), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'), ne(dependencies.Detect.outputs['changes.detect.catalogs'], ',,'))
     jobs:
       - ${{ each env in split('dev,test,prod', ',') }}:
           - template: pipelines/terraform-root.yml

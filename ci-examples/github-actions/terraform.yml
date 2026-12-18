@@ -1,3 +1,6 @@
+# EXAMPLE ONLY: not active in this repo. To use it, copy both files in ci-examples/github-actions/
+# to .github/workflows/ in your repo.
+#
 # Plan on pull requests, apply on merge to main. Only the roots affected by the change run.
 # Apply order: account -> workspaces/<env> -> catalogs/<env>.
 # Prod (and account, which affects every workspace) waits for approval through the "prod"
@@ -7,6 +10,7 @@
 # so no client secret is stored. Set repository or environment variables:
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID
 # Optional repository secrets (JSON): TF_VAR_SECRETS, TF_VAR_NOTIFICATION_WEBHOOK_URLS
+# Until AZURE_CLIENT_ID is set, only the offline tests run; plan/apply jobs are skipped.
 
 name: terraform
 
@@ -35,7 +39,7 @@ jobs:
       catalogs: ${{ steps.detect.outputs.catalogs }}
       roots: ${{ steps.detect.outputs.roots }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
       - id: detect
@@ -55,7 +59,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "~1.14.0"
@@ -66,7 +70,7 @@ jobs:
   # ------------------------------------------------------------------ PR: plan every affected root
   plan:
     needs: [changes, test]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.roots != '[]'
+    if: vars.AZURE_CLIENT_ID != '' && github.event_name == 'pull_request' && needs.changes.outputs.roots != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -81,7 +85,7 @@ jobs:
   # ------------------------------------------------------------------ main: apply in layer order
   apply-account:
     needs: [changes, test]
-    if: github.event_name != 'pull_request' && needs.changes.outputs.account == 'true'
+    if: vars.AZURE_CLIENT_ID != '' && github.event_name != 'pull_request' && needs.changes.outputs.account == 'true'
     uses: ./.github/workflows/terraform-root.yml
     with:
       root: account
@@ -91,10 +95,12 @@ jobs:
 
   apply-workspaces:
     needs: [changes, test, apply-account]
+    # Runs after account, or when account had nothing to apply (skipped), but never after a failure.
     if: >-
-      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
+      !cancelled() && !contains(needs.*.result, 'failure')
+      && vars.AZURE_CLIENT_ID != '' && github.event_name != 'pull_request'
+      && needs.test.result == 'success'
       && needs.changes.outputs.workspaces != '[]'
-      && needs.apply-account.result != 'failure'
     strategy:
       fail-fast: false
       matrix:
@@ -107,11 +113,13 @@ jobs:
     secrets: inherit
 
   apply-catalogs:
-    needs: [changes, test, apply-workspaces]
+    needs: [changes, test, apply-account, apply-workspaces]
+    # Never runs if account or any workspace apply failed (a skipped workspaces job is not enough).
     if: >-
-      !cancelled() && github.event_name != 'pull_request' && needs.test.result == 'success'
+      !cancelled() && !contains(needs.*.result, 'failure')
+      && vars.AZURE_CLIENT_ID != '' && github.event_name != 'pull_request'
+      && needs.test.result == 'success'
       && needs.changes.outputs.catalogs != '[]'
-      && needs.apply-workspaces.result != 'failure'
     strategy:
       fail-fast: false
       matrix:

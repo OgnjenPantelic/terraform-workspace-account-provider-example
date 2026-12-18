@@ -120,6 +120,8 @@ Both pipelines run these on every PR and before any apply.
 
 ## CI/CD
 
+> **Note:** The CI/CD pipelines are reference examples and haven't been run in your environment. Expect to adjust authentication, service connections and environment names for your setup.
+
 Both pipelines follow the same flow:
 - **Pull request:** `scripts/changed-roots.sh` works out which roots the change affects. Each one is formatted, validated and planned. On GitHub, the plan is posted as a PR comment.
   - Changing a root folder affects that root.

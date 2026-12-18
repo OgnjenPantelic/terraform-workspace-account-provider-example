@@ -1,0 +1,12 @@
+# Provider requirements. The caller passes a workspace-level databricks provider.
+
+terraform {
+  required_version = ">= 1.11.0"
+
+  required_providers {
+    databricks = {
+      source  = "databricks/databricks"
+      version = "~> 1.146"
+    }
+  }
+}

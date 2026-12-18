@@ -1,0 +1,53 @@
+# Step template: install Terraform, then init / validate / plan (/ apply) inside an Azure CLI session
+# from the workload identity federation service connection. Used by terraform-root.yml.
+
+parameters:
+  - name: root
+    type: string
+  - name: command
+    type: string
+  - name: serviceConnection
+    type: string
+  - name: terraformVersion
+    type: string
+
+steps:
+  - bash: |
+      set -euo pipefail
+      curl -sSfL -o tf.zip "https://releases.hashicorp.com/terraform/${{ parameters.terraformVersion }}/terraform_${{ parameters.terraformVersion }}_linux_amd64.zip"
+      unzip -oq tf.zip -d "$(Agent.ToolsDirectory)/terraform"
+      echo "##vso[task.prependpath]$(Agent.ToolsDirectory)/terraform"
+    displayName: Install Terraform ${{ parameters.terraformVersion }}
+
+  - task: AzureCLI@2
+    displayName: ${{ parameters.command }} ${{ parameters.root }}
+    inputs:
+      azureSubscription: ${{ parameters.serviceConnection }}
+      scriptType: bash
+      scriptLocation: inlineScript
+      workingDirectory: ${{ parameters.root }}
+      inlineScript: |
+        set -euo pipefail
+        # Unset secret variables that aren't defined (Azure DevOps passes the literal "$(NAME)").
+        [[ "${TF_VAR_secrets:-}" == '$('* ]] && unset TF_VAR_secrets
+        [[ "${TF_VAR_notification_webhook_urls:-}" == '$('* ]] && unset TF_VAR_notification_webhook_urls
+
+        terraform init -input=false -backend-config="$(Build.SourcesDirectory)/backend.hcl"
+        terraform fmt -check -diff
+        terraform validate -no-color
+
+        set +e
+        terraform plan -input=false -no-color -var-file=env.tfvars -out=tfplan -detailed-exitcode
+        code=$?
+        set -e
+        [[ $code -eq 1 ]] && exit 1
+
+        if [[ "${{ parameters.command }}" == "apply" && $code -eq 2 ]]; then
+          terraform apply -input=false -no-color tfplan
+        fi
+    env:
+      TF_IN_AUTOMATION: "true"
+      DATABRICKS_AUTH_TYPE: azure-cli # Databricks provider reuses the service connection's az session
+      ARM_USE_CLI: "true"             # so does the azurerm state backend
+      TF_VAR_secrets: $(TF_VAR_SECRETS)
+      TF_VAR_notification_webhook_urls: $(TF_VAR_NOTIFICATION_WEBHOOK_URLS)

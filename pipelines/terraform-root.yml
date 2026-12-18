@@ -1,0 +1,51 @@
+# Job template: init + plan (+ apply) for one Terraform root. Used by azure-pipelines.yml.
+# command=plan  -> regular job (PR validation)
+# command=apply -> deployment job on an Azure DevOps environment, so approval checks apply
+
+parameters:
+  - name: root
+    type: string
+  - name: command
+    type: string
+    values: [plan, apply]
+  - name: environment
+    type: string
+    default: ""
+  - name: serviceConnection
+    type: string
+  - name: terraformVersion
+    type: string
+  - name: condition
+    type: string
+    default: "true"
+
+jobs:
+  - ${{ if eq(parameters.command, 'plan') }}:
+      - job: plan_${{ replace(parameters.root, '/', '_') }}
+        displayName: plan ${{ parameters.root }}
+        condition: and(succeeded(), ${{ parameters.condition }})
+        steps:
+          - checkout: self
+          - template: terraform-steps.yml
+            parameters:
+              root: ${{ parameters.root }}
+              command: plan
+              serviceConnection: ${{ parameters.serviceConnection }}
+              terraformVersion: ${{ parameters.terraformVersion }}
+
+  - ${{ if eq(parameters.command, 'apply') }}:
+      - deployment: apply_${{ replace(parameters.root, '/', '_') }}
+        displayName: apply ${{ parameters.root }}
+        condition: and(succeeded(), ${{ parameters.condition }})
+        environment: ${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: terraform-steps.yml
+                  parameters:
+                    root: ${{ parameters.root }}
+                    command: apply
+                    serviceConnection: ${{ parameters.serviceConnection }}
+                    terraformVersion: ${{ parameters.terraformVersion }}
